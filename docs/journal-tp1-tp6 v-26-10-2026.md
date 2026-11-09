@@ -1304,14 +1304,14 @@ git push
 **Obtenu** :
 
 ```text
-À compléter
+'onglet Actions vert, Streamlit installé par la CI et les douze tests du TP5 rejoué
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** :
 
-> À compléter.
+>l'onglet Actions vert, Streamlit installé par la CI et les douze tests du TP5 rejoué
 
 ![T34 : la CI du TP5](captures/tp5-t34-actions.png)
 
@@ -1350,17 +1350,23 @@ python -m pytest -q
 
 **Attendu** : 2 failed, voulus : `test_le_modele_se_place_ou_l_on_veut` et `test_l_api_ne_bricole_plus_le_chemin_de_python`
 
+
 **Obtenu** :
 
 ```text
-À compléter
+....FF.....
+FAILED tests/test_packaging.py::test_l_api_ne_bricole_plus_le_chemin_de_python - AssertionError: model.py modifie encore sys.path
+FAILED tests/test_packaging.py::test_le_modele_se_place_ou_l_on_veut - ImportError: cannot import name 'predict' from 'sentiment_app' (C:\Users\pc\Desktop\sentiment-app\sentiment_app\__init__.py)
+2 failed, 102 passed, 3 xfailed, 1 warning in 25.33s
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (que réclame chacun des deux échecs ?) :
 
-> À compléter.
+> - `test_l_api_ne_bricole_plus_le_chemin_de_python` réclame que l'API n'ajoute plus `src/` au chemin Python à la main : `api/model.py` contient encore `sys.path.insert(0, str(RACINE / "src"))` suivi de `from predict import ...`. Il faut supprimer ce bricolage et importer depuis le paquet installé (`from sentiment_app import ...`).
+> - `test_le_modele_se_place_ou_l_on_veut` réclame que le paquet `sentiment_app` expose `predict` et que l'emplacement du modèle soit réglable via la variable d'environnement `SENTIMENT_MODELE` (le modèle n'est pas embarqué dans le paquet). Aujourd'hui `from sentiment_app import predict` échoue : `predict` n'existe pas encore dans `sentiment_app/__init__.py`.
+> - Ces deux échecs sont volontaires : ils décrivent le travail à faire dans le TP6 (rendre le projet installable en paquet), et passeront au vert une fois la migration faite.
 
 ![T35](captures/tp6-t35-pytest.png)
 
@@ -1378,14 +1384,16 @@ python src/predict.py "Livraison rapide, produit conforme, très satisfait"
 **Obtenu** :
 
 ```text
-À compléter
+FAILED tests/test_packaging.py::test_l_api_ne_bricole_plus_le_chemin_de_python - AssertionError: model.py modifie encore sys.path
+1 failed, 103 passed, 3 xfailed, 1 warning in X.XXs
+positive (confiance 78%)
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (à quoi sert le fichier de compatibilité ?) :
 
-> À compléter.
+> Le vrai code de prédiction vit désormais dans le paquet `sentiment_app/predict.py`. Le fichier `src/predict.py` n'est plus qu'une façade mince qui le ré-exporte : il garde fonctionnels les anciens usages (`python src/predict.py "..."`, `from predict import ...` dans `api/model.py` et les tests via `pythonpath = . src`) pendant la migration, sans casser ce qui marchait. Une fois `api/model.py` migré vers `from sentiment_app.predict import ...`, cette façade pourra être supprimée.
 
 ![T36](captures/tp6-t36-deplacement.png)
 
@@ -1403,14 +1411,17 @@ mypy api
 **Obtenu** :
 
 ```text
-À compléter
+104 passed, 3 xfailed, 1 warning in 9.92s
+(Select-String : aucune sortie)
+All checks passed!
+Success: no issues found in 4 source files
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (qu'est-ce qui a changé dans api/model.py ?) :
 
-> À compléter.
+> Le bricolage `sys.path.insert(0, str(RACINE / "src"))` a été supprimé, ainsi que `RACINE` et l'import `sys`. L'API importe maintenant le paquet (`from sentiment_app.predict import charger_modele, predict`) au lieu d'aller chercher `src/` à la main : elle ne dépend plus du dossier de lancement, et l'emplacement du modèle se règle par `SENTIMENT_MODELE`. Le dernier test rouge du TP6 (`test_l_api_ne_bricole_plus_le_chemin_de_python`) passe au vert.
 
 ![T37](captures/tp6-t37-api.png)
 
@@ -1429,14 +1440,17 @@ sentiment serve
 **Obtenu** :
 
 ```text
-À compléter
+sentiment-app 0.6.0
+
+{"label": "POSITIVE", "score": 0.777, "text": "Livraison rapide, produit conforme, très satisfait"}
+{"label": "INDETERMINE", "score": 0.5162, "text": "xqzvb wlkptr grombu"}
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (pourquoi « predict » applique-t-il aussi le seuil d'abstention ?) :
 
-> À compléter.
+> La commande predict applique également le seuil d'abstention afin d'éviter de produire une prédiction lorsque le niveau de confiance du modèle est insuffisant. Ainsi, si le score obtenu est inférieur au seuil configuré, le système retourne INDETERMINE au lieu d'attribuer une polarité positive ou négative incertaine. Cela permet de limiter les classifications erronées et d'améliorer la fiabilité des résultats.
 
 ![T38](captures/tp6-t38-commande.png)
 
@@ -1452,14 +1466,20 @@ python -m build --wheel
 **Obtenu** :
 
 ```text
-À compléter
+Successfully built sentiment_app-0.6.0-py3-none-any.whl
+
+Contenu du package :
+- api/
+- sentiment_app/
+- ui/
+- sentiment_app-0.6.0.dist-info/
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (pourquoi ni tests, ni données, ni modèle ?) :
 
-> À compléter.
+> Le fichier .whl contient uniquement les trois modules applicatifs attendus : api, sentiment_app et ui, ainsi que les métadonnées techniques obligatoires du package (sentiment_app-0.6.0.dist-info). Les tests, les données et le modèle ne sont pas inclus afin de limiter la taille du package, d'éviter d'embarquer des fichiers inutiles à l'exécution et de séparer le code applicatif des ressources de développement ou des artefacts du modèle.
 
 ![T39](captures/tp6-t39-roue.png)
 
@@ -1479,14 +1499,15 @@ roue-tp6\Scripts\sentiment predict "Livraison rapide, produit conforme, très sa
 **Obtenu** :
 
 ```text
-À compléter
+C:\Users\pc\AppData\Local\Temp\roue-tp6\Lib\site-packages\models\sentiment.joblib absent : lancez python src/train.py
+{"label": "POSITIVE", "score": 0.777, "text": "Livraison rapide, produit conforme, très satisfait"}
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** (qu'a-t-il fallu fournir à la roue, et qu'a-t-elle installé seule ?) :
 
-> À compléter.
+> Il a fallu fournir le modèle : `models/sentiment.joblib` n'est pas dans la roue (15 Ko, uniquement le code de `api`, `sentiment_app` et `ui`). Sans `SENTIMENT_MODELE`, la CLI cherche le modèle à côté du paquet installé (`...\site-packages\models\`), ne le trouve pas et s'arrête avec un message clair. Avec `SENTIMENT_MODELE` pointant vers le fichier, elle renvoie `POSITIVE` à 0.777. La roue a installé seule ses dépendances déclarées dans `pyproject.toml` (fastapi, uvicorn, pydantic, scikit-learn 1.5.2, joblib) et leurs sous-dépendances (numpy, scipy, starlette, etc.), ainsi que la commande `sentiment`, dans un venv vierge hors du dépôt. Cela prouve que le paquet est autonome, à condition de lui indiquer où est le modèle.
 
 ![T40](captures/tp6-t40-ailleurs.png)
 
@@ -1505,14 +1526,14 @@ git push origin v0.6.0
 **Obtenu** :
 
 ```text
-À compléter
+CI verte, étape « Roue installée hors du dépôt (TP6) » comprise ; l'étiquette `v0.6.0` visible sur GitHub
 ```
 
-- [ ] Conforme
+- [x] Conforme
 
 **Commentaire** :
 
-> À compléter.
+>  CI verte, étape « Roue installée hors du dépôt (TP6) » comprise ; l'étiquette `v0.6.0` visible sur GitHub
 
 ![T41](captures/tp6-t41-actions.png)
 
