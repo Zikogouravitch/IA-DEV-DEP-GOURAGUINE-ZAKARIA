@@ -1,6 +1,6 @@
-"""Tests d'intégration : l'API telle qu'elle tourne vraiment (TP4, étape D).
+"""Tests d'intégration : l'API telle qu'elle tourne vraiment (TP 2).
 
-Les tests du TP3 vérifient des réponses ; ceux-ci vérifient le démarrage de l'API
+Les tests de test_api.py vérifient des réponses ; ceux-ci vérifient le démarrage de l'API
 et son comportement quand le modèle manque ou tombe en panne.
 """
 from pathlib import Path
@@ -9,6 +9,28 @@ import pytest
 
 MODELE = Path(__file__).resolve().parents[1] / "models" / "sentiment.joblib"
 pytestmark = pytest.mark.skipif(not MODELE.exists(), reason="modèle non produit : python src/train.py")
+
+
+@pytest.fixture
+def client_demarre():
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    with TestClient(app) as client:
+        yield client
+
+
+class ModeleEnPanne:
+    """Remplace le classifier : lève l'exception qu'on lui donne à chaque prédiction."""
+
+    model_name = "modèle en panne (test)"
+
+    def __init__(self, erreur: Exception) -> None:
+        self.erreur = erreur
+
+    def predict(self, text: str) -> dict:
+        raise self.erreur
 
 
 def test_demarrage_reel_charge_le_modele():
@@ -20,67 +42,58 @@ def test_demarrage_reel_charge_le_modele():
     with TestClient(app) as client:
         reponse = client.get("/health")
     assert reponse.status_code == 200
-    assert "TP2" in reponse.json()["model"]
+    assert "sentiment.joblib" in reponse.json()["model"]
 
 
-def test_modele_absent_refuse_de_demarrer(monkeypatch, tmp_path):
-    """D.2 : sans fichier modèle, l'API refuse de démarrer (comme le contrôle T20)."""
+def test_modele_absent_l_api_refuse_de_demarrer(monkeypatch, tmp_path):
+    """Le contrôle manuel de /health du TP 1, devenu automatique."""
     from fastapi.testclient import TestClient
 
-    import predict as predict_tp2
-    from api.main import app  # importé d'abord : api.model ajoute src/ au chemin de Python
+    import predict as module_predict  # src/ est dans sys.path depuis l'import de api.model
+    from api.main import app
 
-    monkeypatch.setattr(predict_tp2, "MODELE", tmp_path / "absent.joblib")
-    predict_tp2.charger_modele.cache_clear()  # sinon le modèle déjà en cache serait réutilisé
+    monkeypatch.setattr(module_predict, "MODELE", tmp_path / "absent.joblib")
+    module_predict.charger_modele.cache_clear()  # sinon le modèle déjà chargé resterait en cache
     try:
         with pytest.raises(FileNotFoundError):
             with TestClient(app):
                 pass
     finally:
-        predict_tp2.charger_modele.cache_clear()  # les tests suivants rechargent le vrai modèle
+        module_predict.charger_modele.cache_clear()
 
 
-def test_modele_non_charge_donne_503(monkeypatch):
-    """D.3 : l'API démarrée, le modèle retiré de app.state : 503 sur /health et /predict."""
-    from fastapi.testclient import TestClient
-
+def test_modele_non_charge_repond_503(client_demarre, monkeypatch):
+    """D.3 : l'API démarrée, le modèle retiré."""
     from api.main import app
 
-    with TestClient(app) as client:
-        monkeypatch.delattr(app.state, "classifier")  # monkeypatch le remet à la fin du test
-        sante = client.get("/health")
-        prediction = client.post("/predict", json={"text": "Livraison rapide"})
-    assert sante.status_code == 503
-    assert prediction.status_code == 503
+    monkeypatch.setattr(app.state, "classifier", None)
+    assert client_demarre.get("/health").status_code == 503
+    assert client_demarre.post("/predict", json={"text": "Très bien"}).status_code == 503
 
 
-@pytest.mark.parametrize(
-    "erreur",
-    [RuntimeError("panne du modèle"), ValueError("bug interne")],
-    ids=["RuntimeError", "ValueError"],
-)
-def test_modele_en_panne_donne_500_sans_message_interne(monkeypatch, erreur):
-    """D.4 : quel que soit le type de l'erreur, 500, et le message interne ne sort pas de l'API."""
-    from fastapi.testclient import TestClient
-
+@pytest.mark.parametrize("erreur", [RuntimeError("bug interne"), ValueError("bug interne")],
+                         ids=["RuntimeError", "ValueError"])
+def test_modele_en_panne_repond_500(client_demarre, monkeypatch, erreur):
+    """D.4 : une panne du modèle est l'affaire du serveur (500), jamais du client (422)."""
     from api.main import app
 
-    def en_panne(texte: str):
-        raise erreur
-
-    with TestClient(app) as client:
-        monkeypatch.setattr(app.state.classifier, "predict", en_panne)
-        reponse = client.post("/predict", json={"text": "Livraison rapide"})
+    monkeypatch.setattr(app.state, "classifier", ModeleEnPanne(erreur))
+    reponse = client_demarre.post("/predict", json={"text": "Très bien"})
     assert reponse.status_code == 500
-    assert str(erreur) not in reponse.text
+    assert "bug interne" not in reponse.text, "le message interne a fuité vers le client"
 
-def test_etiquettes_inconnues_refusees(monkeypatch):
-    """Un modèle dont les classes ne sont pas dans la correspondance ne doit pas démarrer."""
-    import api.model as module
 
-    class FauxModele:
-        classes_ = ["positif", "negatif"]
+def test_classes_inconnues_l_api_refuse_de_demarrer(monkeypatch):
+    """E.3 : un modèle réentraîné sur d'autres étiquettes est refusé au démarrage."""
+    from fastapi.testclient import TestClient
 
-    monkeypatch.setattr(module, "charger_modele", lambda: FauxModele())
-    with pytest.raises(ValueError, match="étiquettes inconnues"):
-        module.SentimentClassifier()
+    import api.model as module_api
+    from api.main import app
+
+    class ModeleEtranger:
+        classes_ = ["neg", "pos"]
+
+    monkeypatch.setattr(module_api, "charger_modele", lambda: ModeleEtranger())
+    with pytest.raises(ValueError, match="classes inconnues"):
+        with TestClient(app):
+            pass

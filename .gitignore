@@ -6,10 +6,11 @@ __pycache__/
 dist/
 build/
 
+installateur/build/
+installateur/Output/
 # Secrets
 .env
-# Environnement virtuel Python
-venv/
+
 # Artefacts lourds (DVC et MLflow à partir de la semaine 7)
 models/*
 !models/.gitkeep
@@ -41,3 +42,11 @@ htmlcov/
 
 # TP5
 !data/avis_exemple.csv
+
+# TP 4 (manuel)
+sentiment_app/modele/*.joblib
+docs/livrable-tp4.txt
+
+installateur/build/
+installateur/Output/
+installateur/cache/

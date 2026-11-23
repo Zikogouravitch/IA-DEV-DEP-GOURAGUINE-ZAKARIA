@@ -1,39 +1,57 @@
-"""Prédiction unitaire : la fonction que l'API appelle.
+#!/usr/bin/env python
+"""Prédiction unitaire : le cœur du paquet sentiment_app (TP2, typé au TP4, empaqueté au TP6).
 
 Usage :
-  python -m sentiment_app "Livraison rapide, très satisfait"
-  >>> from sentiment_app.predict import predict ; predict("texte")
+  python src/predict.py "Livraison rapide, très satisfait"
+  >>> from predict import predict ; predict("texte")
 """
 import os
 import sys
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, TypedDict
 
 import joblib
 
-MODELE = Path(__file__).resolve().parents[1] / "models" / "sentiment.joblib"
+RACINE = Path(__file__).resolve().parents[1]
 
 
 def chemin_modele() -> Path:
-    """Emplacement du modèle : SENTIMENT_MODELE, sinon le chemin par défaut."""
-    return Path(os.environ.get("SENTIMENT_MODELE", MODELE))
+    """SENTIMENT_MODELE ; sinon le modèle du dépôt ; sinon celui embarqué dans la roue (TP 4)."""
+    if os.environ.get("SENTIMENT_MODELE"):
+        return Path(os.environ["SENTIMENT_MODELE"])
+    depot = RACINE / "models" / "sentiment.joblib"
+    embarque = Path(__file__).resolve().parent / "modele" / "sentiment.joblib"
+    return depot if depot.exists() or not embarque.exists() else embarque
+
+
+MODELE = chemin_modele()
+
+
+class Resultat(TypedDict):
+    """Ce que renvoie predict() : l'étiquette du modèle et sa confiance (typé au TP4)."""
+
+    label: str
+    score: float
 
 
 @lru_cache(maxsize=1)
-def charger_modele():
+def charger_modele() -> Any:
     """Chargé une seule fois par processus, pas à chaque appel."""
-    chemin = chemin_modele()
-    if not chemin.exists():
-        raise FileNotFoundError(f"{chemin} absent : lancez python src/train.py")
-    return joblib.load(chemin)
+    if not MODELE.exists():
+        raise FileNotFoundError(
+            f"modèle introuvable : {MODELE}. Lancez python src/train.py, "
+            "ou indiquez son chemin dans la variable SENTIMENT_MODELE"
+        )
+    return joblib.load(MODELE)
 
 
-def predict(texte: str) -> dict:
+def predict(texte: str) -> Resultat:
     """Renvoie {'label': 'positive'|'negative', 'score': float}."""
     if not isinstance(texte, str) or not texte.strip():
         raise ValueError("texte vide")
     pipeline = charger_modele()
-    etiquette = pipeline.predict([texte])[0]
+    etiquette = str(pipeline.predict([texte])[0])
     score = float(pipeline.predict_proba([texte]).max())
     return {"label": etiquette, "score": round(score, 4)}
 

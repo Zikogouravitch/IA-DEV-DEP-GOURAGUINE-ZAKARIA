@@ -1,0 +1,27 @@
+sentiment-app - analyse de sentiment d'un avis
+===============================================
+
+Utilisation
+-----------
+Ouvrez un NOUVEAU terminal (cmd ou PowerShell), puis :
+
+    sentiment --version
+    sentiment "Livraison rapide, tres satisfait"
+    sentiment --json "Colis abime, service client injoignable"
+    sentiment --help
+
+Le premier lancement prend quelques secondes (chargement du modele).
+
+Si la commande "sentiment" est introuvable
+------------------------------------------
+- Fermez et rouvrez le terminal (le PATH n'est lu qu'au demarrage).
+- Ou lancez directement : "%LOCALAPPDATA%\Programs\sentiment-app\sentiment.cmd"
+
+Desinstallation
+---------------
+Parametres > Applications > sentiment-app > Desinstaller,
+ou menu Demarrer > sentiment-app > Desinstaller.
+Les fichiers et l'entree du PATH sont supprimes.
+
+Cette application embarque son propre Python : aucune installation
+de Python n'est necessaire.

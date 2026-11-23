@@ -3,31 +3,50 @@
 > Une à deux pages. Uniquement des chiffres issus de VOS exécutions.
 
 ## 1. Couverture
--Avant (étape A) : 91 %, lignes jamais exécutées : api/main.py 49, 77-79 et 85-87
-Tests au départ : 1 failed, 54 passed, 1 skipped (échec : jeu d'or incomplet, 0 avis sur 20)
- Pour chacune, le comportement qu'aucun test ne vérifiait : ligne 49, le 503 quand le modèle n'est pas chargé ; lignes 77-79, le 500 quand le modèle plante ; lignes 85-87, le lancement direct (bloc __main__), jamais exécuté sous pytest
--Après (étape D) : 100 % (97,40 % avant l'exclusion) ; lignes exclues de la mesure et pourquoi : api/main.py, bloc if __name__ == "__main__" (lancement manuel par uvicorn, jamais exécuté sous pytest ; le comportement de l'API est testé par TestClient)
+
+- Avant (étape A) : **91 %** (`api/main.py` à 86 %, `model.py` et `schemas.py` à 100 %). Lignes jamais exécutées : 49, 77 à 79, 85 à 87 de `api/main.py`.
+- Pour chacune, le comportement qu'aucun test ne vérifiait :
+  - ligne 49 : la réponse **503** quand le modèle n'est pas chargé ; aucun test ne retirait le modèle d'une API démarrée ;
+  - lignes 77 à 79 : la réponse **500** quand le modèle plante ; aucun test ne simulait une panne, donc personne n'avait vu qu'une panne `ValueError` sortait en 422 avant d'atteindre cette branche ;
+  - lignes 85 à 87 : le lancement direct (`python api/main.py`), qui n'est pas une réponse de l'API.
+- Après (étape D) : **97,78 %** (seuil de la CI : 95 %). Seules les lignes 85 à 87 restent non exécutées. Nous ne les avons pas exclues de la mesure : elles ne font que lancer uvicorn, ce que l'on vérifie à la main avec `uvicorn api.main:app`, et un `# pragma: no cover` n'apporterait qu'un chiffre plus flatteur.
 
 ## 2. Défauts trouvés
 
-|Symptôme | Test qui l'a révélé | Correction |
-|d | d | d |
-|Un texte de blancs reçoit un 422 dont detail est la chaîne "texte vide", au lieu de la liste standard (le schéma ne le refuse pas, c'est predict() qui le fait) | test_frontieres_du_contrat[espaces-seuls] ; test_propriete_texte_de_blancs_refuse (Falsifying example : texte='\x85') | field_validator sur text dans api/schemas.py : refuse un texte vide une fois ses blancs retirés (strip()), même règle que predict() ; le refus vient de Pydantic, donc la forme standard |
-|Des mots inventés reçoivent NEGATIVE à 0,5162, comme une réponse sûre : sans mot connu, il ne reste que l'ordonnée à l'origine de la régression | Essai dans /docs ; test_jeu_or.py (erreurs franches déclarées en xfail) | SEUIL_ABSTENTION = 0,60 dans api/model.py : sous le seuil, l'étiquette devient INDETERMINE et le score est conservé |
-|Une panne ValueError("bug interne") du modèle répond 422 avec le message interne, au lieu d'un 500 : le message interne fuit vers le client | test_modele_en_panne_donne_500_sans_message_interne[ValueError] (assert 422 == 500) | Suppression du except ValueError dans api/main.py : depuis l'étape B, un texte invalide est refusé par Pydantic, donc un ValueError venant de predict() est un bug interne ; toute panne répond 500 |
+| Symptôme | Test qui l'a révélé | Correction |
+| --- | --- | --- |
+| `{"text": "   "}` reçoit 422, mais `detail` est une chaîne (`"texte vide"`) au lieu de la liste standard : deux formes pour un même refus | `test_frontieres_du_contrat[texte-espaces]` | `field_validator` dans `PredictRequest` : le schéma refuse lui-même les textes de blancs |
+| Hypothesis trouve le contre-exemple minimal `texte='\x85'` : le schéma l'accepte (1 caractère), `predict()` le refuse, car `str.strip()` le retire | `test_tout_texte_de_blancs_est_refuse` | Même validateur, avec la règle exacte de `predict()` : `not valeur.strip()` |
+| Des mots inventés (`xqzvb wlkptr grombu`) reçoivent un verdict forcé : NEGATIVE à 0,5162, le vecteur TF-IDF est nul et seule l'ordonnée à l'origine parle | Essai dans `/docs`, puis `courbe_seuil.py` | `SEUIL_ABSTENTION = 0.60` dans `api/model.py` : sous le seuil, l'étiquette devient INDETERMINE (même texte : INDETERMINE, 0,5162) |
+| Une panne interne `ValueError("bug interne")` répond **422**, avec le message interne renvoyé au client | `test_panne_du_modele_repond_500[ValueError]` (1 failed avant correction) | Suppression de la conversion `ValueError` → 422 dans `main.py` : toute panne répond 500, `raise ... from None`, message générique |
+| L'étiquette passe par `.upper()` sans contrôle : un modèle aux étiquettes inattendues renverrait n'importe quoi, et mypy ne voyait rien (`predict()` renvoyait un `dict`, donc des `Any`) | `test_refus_des_etiquettes_inconnues` | `TypedDict` et `Literal["POSITIVE", "NEGATIVE", "INDETERMINE"]`, correspondance explicite `CORRESPONDANCE`, vérifiée au démarrage |
+
+Résultat final : `python -m pytest -q` donne **82 passed, 3 xfailed** ; `test_limites.py` donne 10 passed trois fois de suite.
 
 ## 3. Seuil d'abstention
 
--Trois points de la courbe : 0,50 -> 58 réponses, 7 erreurs, 0 vers un humain ; 0,60 -> 42 réponses, 2 erreurs, 16 vers un humain (28 %) ; 0,70 -> 37 réponses, 0 erreur, 21 vers un humain (36 %)
--Seuil retenu : 0,60 ; part des avis envoyés à un humain : 16 sur 58, soit 28 % ; justification : à 0,50 le modèle répond à tout et se trompe 7 fois sur 58 ; à 0,60 il n'en commet plus que 2 (5 erreurs évitées) pour 16 avis relus par un humain. Au-delà, le gain devient faible : 0,65 évite une erreur de plus pour un avis relu en plus, et 0,70 supprime les dernières erreurs mais envoie 36 % des avis à un humain, ce qui réduit l'intérêt du modèle. 0,60 est aussi au-dessus de 0,5162, la confiance renvoyée pour des mots inventés, donc ce défaut est réglé. Réserve : ces chiffres viennent de 58 avis, et le seuil est choisi sur ce même jeu de test ; le jeu d'or, fait d'avis jamais vus, dira si ce choix tient. Il montre que ce seuil envoie 65 % des avis de mon jeu d'or vers un humain (voir partie 4).
+- Trois points de la courbe (`python src/courbe_seuil.py`, 58 avis de test) :
+
+  | seuil | répond à | exactitude | erreurs | vers un humain |
+  | --- | --- | --- | --- | --- |
+  | 0,50 | 58 (100 %) | 0,879 | 7 | 0 |
+  | 0,60 | 42 (72 %) | 0,952 | 2 | 16 |
+  | 0,70 | 37 (64 %) | 1,000 | 0 | 21 |
+
+- Seuil retenu : **0,60** ; part des avis envoyés à un humain : **16 sur 58, soit 28 %**.
+- Justification : passer de 0,50 à 0,60 fait tomber les erreurs de 7 à 2 et l'exactitude de 0,879 à 0,952, au prix de 16 avis à relire. Monter à 0,70 supprime les deux dernières erreurs, mais envoie 5 avis de plus à un humain (36 %), soit plus d'un avis sur trois : le service client perdrait l'essentiel du gain d'automatisation. Au-delà de 0,80, l'API ne répond plus qu'à 22 % des avis.
 
 ## 4. Jeu d'or
 
--Bilan (python src/bilan_jeu_or.py) : justes 4, abstentions 13, erreurs franches déclarées 3 (sur 20 avis)
--Ce que ces chiffres disent du modèle : le modèle ne tranche correctement que 4 avis sur 20 et en envoie 13 (65 %) vers un humain, contre 28 % sur le jeu de test de la courbe (16 sur 58). Des avis évidents comme « Le produit fonctionne parfaitement depuis trois semaines » reçoivent une confiance de 0,50 : le vocabulaire du jeu de démonstration est petit (316 termes) et mes avis utilisent probablement d'autres mots, donc le modèle hésite. Parmi les 7 avis où il répond, 3 sont des erreurs franches, avec des confiances de 0,70, 0,65 et 0,61, toutes au-dessus du seuil de 0,60 : l'abstention rattrape les cas où le modèle hésite, pas ceux où il se trompe avec assurance (mot positif qui l'emporte après « mais », négation non vue, mot « ignoré » absent de l'entraînement : 0 occurrence dans demo_reviews.csv, réponse POSITIVE à 0,6527). La mesure de la courbe (2 erreurs sur 58) était donc sans doute optimiste : le jeu de test vient du même jeu de démonstration que l'entraînement. Réserve : la moitié de mon jeu d'or est faite d'avis difficiles, donc l'écart avec la courbe (65 % contre 28 % d'abstentions) n'est pas uniquement dû au modèle.
+- Bilan (`python src/bilan_jeu_or.py`, 20 avis dont 10 difficiles) : justes **7**, abstentions **10**, erreurs franches déclarées **3**.
+- Ce que ces chiffres disent du modèle :
+  - Sur les 10 avis simples, aucune erreur franche : 6 justes, 4 abstentions. Le modèle reste prudent dès qu'il sort du vocabulaire du jeu de démonstration (316 termes) : « carton éventré » ou « remboursement » le laissent entre 0,55 et 0,57.
+  - Les 3 avis d'un autre domaine (film, restaurant, hôtel) sont tous en abstention, entre 0,51 et 0,59 : l'abstention joue son rôle, le modèle ne devine pas hors de son domaine.
+  - Les 3 erreurs franches sont toutes des cas que le sac de mots ne peut pas voir : la négation « Pas du tout conforme » (POSITIVE, 0,68) et deux ironies, « Super, … merci beaucoup » (0,65) et « Bravo pour l'emballage » (0,62). Leur confiance dépasse le seuil : l'abstention ne protège pas contre une erreur sûre d'elle. Nous les gardons dans le jeu, déclarées dans `erreur_connue` ; avec `strict=True`, le test signalera le jour où un meilleur modèle (embeddings, semaine 9) les corrigera.
+  - Un avis mitigé est juste (« … mais le produit fonctionne parfaitement », 0,64), l'autre est en abstention (« … sauf qu'il est tombé en panne », 0,59) : comme au TP2, les connecteurs de retournement restent la faiblesse du modèle.
 
 ## 5. Outils statiques
 
--Remarques au départ : ruff 15 (11 attendues + 4 dans ui/ : I001 dans app.py, E741 x3 dans helpers.py), mypy 0 (Success: no issues found in 4 source files)
--Parmi les défauts de la partie 2, combien ruff et mypy avaient-ils signalés ? Qu'en concluez-vous ? Aucun des trois pour sa cause réelle : mypy ne signalait rien au départ (0 remarque), et ruff n'a rien dit sur le 422 en chaîne ni sur les mots inventés, car le code était valide et bien typé. Pour la panne ValueError renvoyée en 422 avec le message interne, ruff avait signalé B904 sur la ligne du raise HTTPException(422), mais pour une autre raison (raise sans from), pas pour la fuite du message : c'est une coïncidence de ligne, pas une détection. J'en conclus que ruff et mypy repèrent le style et les types, pas le comportement : les trois défauts ont été trouvés par les tests (hypothèse, jeu d'or, tests d'intégration). Les deux familles d'outils sont complémentaires : les outils statiques empêchent le retour de classes d'erreurs (imports inutiles, zip sans strict, étiquette hors contrat grâce au Literal), les tests vérifient le comportement.
--Remarques à l'arrivée : ruff 0 (All checks passed), mypy 0 ; tests : 85 passed, 3 xfailed ; couverture 100 %
+- Remarques au départ : ruff **11** (B904 ×2 dans `main.py` ; I001 et F401 dans `model.py` ; F401 et B905 ×2 dans `evaluate.py` ; I001 dans `test_api.py` ; E741 ×3 dans `test_cadrage.py` et `test_environment.py`), mypy **0** (`Success: no issues found in 4 source files`).
+- Parmi les 5 défauts de la partie 2, ruff et mypy n'en ont signalé **aucun**. Le B904 visait bien la ligne du 422 (`raise HTTPException(status_code=422, detail=str(e))`), mais pour une raison de forme (`raise ... from`) : appliquer sa correction aurait laissé le défaut en place. mypy est resté muet tant que `predict()` renvoyait un `dict` ; il n'a commencé à voir les étiquettes qu'après l'ajout du `TypedDict` et du `Literal`.
+- Conclusion : les outils statiques vérifient la forme du code et la cohérence des types qu'on leur déclare ; ils ne savent pas ce que l'API promet. Les défauts de comportement (forme d'un refus, verdict forcé, panne déguisée en 422) n'ont été trouvés que par des tests écrits depuis le contrat. Les deux se complètent : le crochet pre-commit et la CI empêchent les régressions de forme, les tests empêchent les régressions de comportement.

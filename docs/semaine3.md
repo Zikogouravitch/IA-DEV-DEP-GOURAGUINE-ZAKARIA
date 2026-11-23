@@ -1,11 +1,9 @@
 # Semaine 3 : l'API, notes du binôme
 
-> Deux questions, quelques phrases chacune. Répondez avec ce que vous avez observé, pas avec le cours.
-
 ## 1. Pourquoi l'API refuse-t-elle de démarrer sans `models/sentiment.joblib`, plutôt que de démarrer et de répondre 503 ?
 
--L'API a besoin du modèle sentiment.joblib pour effectuer les prédictions de sentiment. Sans ce fichier, elle ne peut pas fonctionner correctement. Il est donc préférable de bloquer le démarrage immédiatement plutôt que de lancer une API incapable de répondre aux demandes. Cela permet de détecter rapidement le problème.
+Lors de notre test, nous avons renommé temporairement `sentiment.joblib` en `sentiment.bak`, puis nous avons lancé l'API. Le démarrage a échoué avec une `FileNotFoundError`, suivie du message `Application startup failed`. Ce comportement est préférable car le modèle est indispensable au fonctionnement de l'application : démarrer sans lui donnerait l'impression que le service est opérationnel alors qu'il ne peut effectuer aucune prédiction. Le refus de démarrer permet donc de détecter immédiatement le problème.
 
 ## 2. Un texte vide est refusé deux fois : par Pydantic, puis par `predict()`. Est-ce redondant ?
 
--Non, ce n'est pas totalement redondant. Pydantic vérifie les données reçues par l'API avant de les traiter, tandis que predict() protège directement la fonction de prédiction. Ainsi, même si predict() est appelée depuis un autre endroit sans passer par l'API, elle reste protégée contre les textes vides.
+Ce n'est pas une redondance inutile, mais une double protection. Pydantic vérifie les données reçues par l'API et renvoie une erreur HTTP 422 lorsque le texte est vide ou invalide. De son côté, `predict()` protège également la logique de prédiction si elle est appelée directement depuis un autre programme, sans passer par l'API. Cette séparation permet de garantir la validation des entrées à la fois au niveau de l'API et au niveau de la fonction métier.

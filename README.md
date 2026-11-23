@@ -71,5 +71,5 @@ sentiment-app/
 
 | Rôle | Nom | Identifiant GitHub | Travail de la semaine 1 |
 | --- | --- | --- | --- |
-| Membre A | Gouraguine Zakaria | Zikogouravitch | |
-| Membre B | zack | zack409 | |
+| Membre A | zakaria gouraguine  | Zikogouravitch | |
+| Membre B | zakaria gouraguine | Zikogouravitch | |
