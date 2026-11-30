@@ -126,6 +126,16 @@ def test_dvc_yaml_coherent_avec_params():
     assert "promote" in params and 0 < params["promote"]["min_f1"] <= 1
 
 
+def test_reference_de_train_identique_a_params():
+    """python src/train.py (lancé par la CI) doit entraîner le même modèle que dvc repro."""
+    params = yaml.safe_load((RACINE / "params.yaml").read_text(encoding="utf-8"))
+    assert train.REFERENCE == {"test_size": params["prepare"]["test_size"],
+                               "seed": params["train"]["seed"],
+                               "ngram_max": params["train"]["ngram_max"],
+                               "min_df": params["train"]["min_df"]}
+    assert params["prepare"]["seed"] == params["train"]["seed"]
+
+
 def test_metrics_json_hors_cache_dvc():
     dvc = yaml.safe_load((RACINE / "dvc.yaml").read_text(encoding="utf-8"))["stages"]
     assert dvc["train"]["metrics"] == [{"models/metrics.json": {"cache": False}}]

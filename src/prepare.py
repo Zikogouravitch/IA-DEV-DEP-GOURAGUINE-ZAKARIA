@@ -10,7 +10,6 @@ Produit : data/prepared/train.csv et data/prepared/test.csv
 from pathlib import Path
 
 import pandas as pd
-import yaml
 from sklearn.model_selection import train_test_split
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -34,6 +33,8 @@ def decouper(df: pd.DataFrame, test_size: float, seed: int) -> tuple[pd.DataFram
 
 
 def main() -> int:
+    import yaml  # importé ici : src/train.py réutilise nettoyer() et decouper() sans PyYAML (CI)
+
     params = yaml.safe_load(PARAMS.read_text(encoding="utf-8"))["prepare"]
     df = nettoyer(pd.read_csv(SOURCE))
     train, test = decouper(df, params["test_size"], params["seed"])

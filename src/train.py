@@ -35,6 +35,9 @@ METRIQUES = RACINE / "models" / "metrics.json"
 SEUIL_F1 = 0.85
 GRAINE = 42
 EXPERIENCE = "sentiment-app"
+# Valeurs de référence de params.yaml, recopiées pour le mode sans PyYAML (CI) ;
+# tests/test_tp5_pipeline.py vérifie qu'elles restent identiques à params.yaml.
+REFERENCE = {"test_size": 0.25, "seed": 42, "ngram_max": 3, "min_df": 1}
 
 
 def charger(allocine: bool) -> tuple[pd.DataFrame, str]:
@@ -145,13 +148,23 @@ def main() -> int:
     df, source = charger(args.allocine)
     print(f"Source : {source}, {len(df)} avis ({(df.label == 'negative').sum()} négatifs)")
 
-    # Découper AVANT toute transformation : sinon le jeu de test fuite dans l'entraînement
-    X_train, X_test, y_train, y_test = train_test_split(
-        df["review"], df["label"], test_size=0.2, random_state=GRAINE, stratify=df["label"]
-    )
+    if args.allocine:
+        # Découper AVANT toute transformation : sinon le jeu de test fuite dans l'entraînement
+        X_train, X_test, y_train, y_test = train_test_split(
+            df["review"], df["label"], test_size=0.2, random_state=GRAINE, stratify=df["label"]
+        )
+        pipeline = construire_pipeline()
+    else:
+        # TP5 : même nettoyage, même découpage et mêmes paramètres que le pipeline DVC
+        # (params.yaml) : la CI, qui lance ce mode, obtient le même modèle que dvc repro.
+        from prepare import decouper, nettoyer
+
+        train_df, test_df = decouper(nettoyer(df), REFERENCE["test_size"], REFERENCE["seed"])
+        X_train, y_train = train_df["review"], train_df["label"]
+        X_test, y_test = test_df["review"], test_df["label"]
+        pipeline = construire_pipeline(REFERENCE["ngram_max"], REFERENCE["min_df"], REFERENCE["seed"])
     print(f"{len(X_train)} avis d'entraînement, {len(X_test)} de test")
 
-    pipeline = construire_pipeline()
     pipeline.fit(X_train, y_train)
     print(f"Vocabulaire : {len(pipeline.named_steps['tfidf'].vocabulary_)} termes")
 
