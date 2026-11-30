@@ -6,11 +6,21 @@ predict() du paquet sentiment_app (TP6), qui charge models/sentiment.joblib une 
 TP4 : sous SEUIL_ABSTENTION, l'API s'abstient (INDETERMINE) au lieu de deviner ;
 les étiquettes du modèle passent par une correspondance explicite, vérifiée au démarrage.
 """
+import logging
+import os
+import sys
+from pathlib import Path
 from typing import TypedDict
 
 from api.schemas import Label
 from sentiment_app.predict import charger_modele
 from sentiment_app.predict import predict as _predict
+
+logger = logging.getLogger("uvicorn.error")
+
+# TP6 : le chemin du modèle vient de l'environnement (/models/sentiment.joblib dans le conteneur).
+# sentiment_app.predict lit la même variable au chargement : MODEL_PATH n'est défini qu'à un endroit.
+MODEL_PATH = Path(os.getenv("MODEL_PATH", "models/sentiment.joblib"))
 
 # Seuil choisi avec python src/courbe_seuil.py (voir docs/semaine4.md).
 SEUIL_ABSTENTION = 0.60
@@ -35,6 +45,8 @@ class SentimentClassifier:
     def __init__(self) -> None:
         # Échoue immédiatement si le joblib manque : on ne démarre pas sans modèle.
         pipeline = charger_modele()
+        # sys.modules : « sentiment_app.predict » est aussi le nom d'une fonction du paquet
+        logger.info("Modèle chargé depuis %s", sys.modules["sentiment_app.predict"].MODELE)
         # Échoue aussi si le modèle connaît des étiquettes que le contrat ignore.
         inconnues = {str(c) for c in pipeline.classes_} - CORRESPONDANCE.keys()
         if inconnues:

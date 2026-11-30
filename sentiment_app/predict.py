@@ -18,9 +18,11 @@ RACINE = Path(__file__).resolve().parents[1]
 
 
 def chemin_modele() -> Path:
-    """SENTIMENT_MODELE ; sinon le modèle du dépôt ; sinon celui embarqué dans la roue (TP 4)."""
-    if os.environ.get("SENTIMENT_MODELE"):
-        return Path(os.environ["SENTIMENT_MODELE"])
+    """SENTIMENT_MODELE, ou MODEL_PATH (conteneur, TP6) ; sinon le modèle du dépôt ;
+    sinon celui embarqué dans la roue (TP 4)."""
+    for variable in ("SENTIMENT_MODELE", "MODEL_PATH"):
+        if os.environ.get(variable):
+            return Path(os.environ[variable])
     depot = RACINE / "models" / "sentiment.joblib"
     embarque = Path(__file__).resolve().parent / "modele" / "sentiment.joblib"
     return depot if depot.exists() or not embarque.exists() else embarque

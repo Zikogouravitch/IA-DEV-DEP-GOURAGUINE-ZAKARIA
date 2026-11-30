@@ -53,6 +53,7 @@ Effet de bord positif : le modèle à trigrammes classe correctement deux avis i
 | ![ngram1](capture/tfidf-logreg-ngram1.png) | Run `ngram_max = 1` |
 | ![ngram2](capture/tfidf-logreg-ngram2.png) | Run `ngram_max = 2` |
 | ![ngram3](capture/tfidf-logreg-ngram3.png) | Run `ngram_max = 3`, ici celui de l'étape 8 (`min_df = 2`, F1 0,8333) ; le champion est le run `07f80635…` (`min_df = 1`, F1 0,8748) |
+| ![comparaison](capture/metrique.png) | Comparaison des cinq runs (`accuracy`, `f1_macro`) : le run `tfidf-logreg-ngram3` à `min_df = 1` est en tête (0,87), devant `ngram3` à `min_df = 2` (0,83), les deux `ngram2` (0,79) et `ngram1` (0,75) |
 | ![registre](capture/sentiment%20v1.png) | Registre : modèle `sentiment`, version 1, alias `@champion`, run source `tfidf-logreg-ngram3` |
 
 ## Réponses aux questions

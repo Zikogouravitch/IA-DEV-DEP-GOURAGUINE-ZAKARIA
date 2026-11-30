@@ -1,0 +1,9 @@
+# TP6 : dépendances de l'image de l'API seulement (requirements.txt contient aussi
+# MLflow, DVC, Streamlit et sentence-transformers/torch : plus de 2 Go inutiles à l'exécution).
+# scikit-learn doit rester à la version qui a entraîné models/sentiment.joblib.
+fastapi==0.115.*
+uvicorn[standard]==0.30.*
+pydantic==2.9.*
+scikit-learn==1.5.*
+joblib==1.4.*
+python-dotenv==1.0.*

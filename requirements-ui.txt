@@ -1,0 +1,5 @@
+# TP6 : dépendances de l'image de l'interface Streamlit (elle appelle l'API, jamais le modèle).
+streamlit==1.39.*
+httpx==0.27.*
+pandas==2.2.*
+python-dotenv==1.0.*
