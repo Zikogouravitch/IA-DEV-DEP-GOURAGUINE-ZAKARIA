@@ -1,10 +1,14 @@
 {
-  "source": "demo",
-  "date": "2026-11-15",
-  "n_train": 232,
-  "n_test": 58,
-  "f1_macro": 0.879,
-  "accuracy": 0.8793,
-  "recall_negative": 0.931,
-  "seuil_f1": 0.85
+  "source": "demo-prepared",
+  "date": "2026-11-30",
+  "n_train": 144,
+  "n_test": 48,
+  "f1_macro": 0.8748,
+  "accuracy": 0.875,
+  "recall_negative": 0.8696,
+  "seuil_f1": 0.85,
+  "ngram_max": 3,
+  "min_df": 1,
+  "seed": 42,
+  "vocabulaire": 797
 }

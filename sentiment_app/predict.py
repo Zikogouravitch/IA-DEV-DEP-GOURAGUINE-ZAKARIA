@@ -3,6 +3,7 @@
 
 Usage :
   python src/predict.py "Livraison rapide, très satisfait"
+  python src/predict.py --registre "avis 1" "avis 2"   # TP5 : models:/sentiment@champion
   >>> from predict import predict ; predict("texte")
 """
 import os
@@ -56,11 +57,30 @@ def predict(texte: str) -> Resultat:
     return {"label": etiquette, "score": round(score, 4)}
 
 
+def predire_registre(textes: list[str], uri: str = "models:/sentiment@champion") -> list[str]:
+    """TP5 : charge le modèle désigné par l'alias champion du registre MLflow (import paresseux :
+    le paquet reste utilisable sans MLflow)."""
+    import mlflow
+    import mlflow.sklearn
+
+    if not os.environ.get("MLFLOW_TRACKING_URI"):
+        mlflow.set_tracking_uri(f"sqlite:///{(RACINE / 'mlflow.db').as_posix()}")
+    modele = mlflow.sklearn.load_model(uri)
+    return [str(e) for e in modele.predict(textes)]
+
+
 def main() -> int:
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    registre = "--registre" in args
+    args = [a for a in args if a != "--registre"]
+    if not args:
         print(__doc__)
         return 2
-    resultat = predict(" ".join(sys.argv[1:]))
+    if registre:
+        for etiquette, texte in zip(predire_registre(args), args, strict=True):
+            print(f"{etiquette}\t{texte}")
+        return 0
+    resultat = predict(" ".join(args))
     print(f"{resultat['label']} (confiance {resultat['score']:.0%})")
     return 0
 
