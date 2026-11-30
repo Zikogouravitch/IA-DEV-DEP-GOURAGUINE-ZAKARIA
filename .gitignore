@@ -16,6 +16,8 @@ models/*
 !models/.gitkeep
 !models/metrics.json
 data/*
+!data/.gitignore
+!data/*.dvc
 !data/.gitkeep
 !data/sample_reviews.csv
 mlruns/
