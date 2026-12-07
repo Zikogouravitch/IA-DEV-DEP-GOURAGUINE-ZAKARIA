@@ -1,0 +1,12 @@
+# Extension du TP6 : image autonome, qui embarque le modèle et démarre sans volume.
+#
+# Construction (depuis la racine, après avoir construit sentiment-api:tp6) :
+#   docker build -f Dockerfile.autonome --build-context modele=models -t sentiment-api:autonome .
+#
+# Le .dockerignore exclut models/ du contexte principal : « COPY models/sentiment.joblib ... »
+# échoue donc (« not found »). Le modèle arrive par un second contexte, nommé « modele »,
+# auquel le .dockerignore de la racine ne s'applique pas : models/ y reste exclu.
+FROM sentiment-api:tp6
+
+# USER appuser et MODEL_PATH=/models/sentiment.joblib sont hérités de sentiment-api:tp6.
+COPY --from=modele --chown=appuser:appuser sentiment.joblib /models/sentiment.joblib

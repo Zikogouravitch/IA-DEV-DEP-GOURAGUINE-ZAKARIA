@@ -2,6 +2,17 @@
 
 Poste : Windows 11, PowerShell, Docker Desktop (moteur Linux 29.1.3, Compose v2.40.3).
 
+## Objectifs de l'énoncé et preuves
+
+| # | Objectif | Preuve mesurée |
+|---|---|---|
+| O1 | Le Dockerfile construit l'image de l'API et la démarre | `GET /health` : 200, `{"status":"OK","model":"tfidf-logreg (TP2, models/sentiment.joblib)"}` |
+| O2 | Couches ordonnées pour le cache | Après ajout d'un commentaire dans `api/main.py` : rebuild en **2,0 s**, `[builder 5/5] RUN pip install -r requirements-api.txt` marqué `CACHED` |
+| O3 | Image sûre et propre | `uid=10001(appuser)` ; `.env` et `.venv` absents de `/app` ; état `healthy` |
+| O4 | Configuration externalisée | `API_PORT=8010` : `/health` répond sur 8010 et plus sur 8000, identifiant d'image inchangé (`7b6d44847257`) ; `UVICORN_LOG_LEVEL=warning` : conteneur recréé sans build (T10) ; `MODEL_PATH` changé dans Compose (T9) |
+| O5 | Plusieurs services avec Compose | `docker compose up --wait` : `api` puis `ui` passent `healthy` ; avec une API en panne, `ui` reste `Created` (T9) |
+| O6 | Validation automatique | `python scripts/smoke_test.py` : **9/9** ; `pytest -q` : 163 passed (voir T12) |
+
 ## Adaptations au dépôt
 
 | Écart avec la marche à suivre | Raison |
@@ -12,6 +23,7 @@ Poste : Windows 11, PowerShell, Docker Desktop (moteur Linux 29.1.3, Compose v2.
 | `env_file: .env` aussi pour `ui` | L'interface appelle `/v1` avec la clé `API_KEY` lue dans `.env` |
 | `.dockerignore` complété (`installateur/`, `mlruns/`, `mlflow.db`, `java/`, `web/`…) | Dossiers lourds propres à ce dépôt |
 | `MODEL_PATH` lu par `sentiment_app.predict.chemin_modele()` et journalisé par `api/model.py` | Le chargement du modèle se fait dans le paquet, pas dans `api/model.py` |
+| `/health` renvoie `{"status":"OK","model":...}` et non `{"status":"ok","model_loaded":true}` | Contrat de l'API des TP précédents, conservé |
 
 ## Mesures
 
@@ -30,9 +42,21 @@ Sans `.dockerignore`, l'image contenait `/app/.env` (14 lignes, dont les clés d
 |---|---|---|---|---|---|
 | v1 (`COPY . .` puis `pip install`) | 760 Mo (couche `pip install` : 407 Mo) | 72,9 s | 4,7 s | **65,8 s** | n.m. |
 | v2 (dépendances avant le code, non root, `HEALTHCHECK`) | **590 Mo** | 55,3 s | n.m. | **8,9 s** | 36,1 s |
-| v3 (deux étapes) | 607 Mo | n.m. | n.m. | n.m. | n.m. |
+| v3 (deux étapes), image finale `sentiment-api:tp6` | 607 Mo | n.m. | n.m. | **2,0 s** | n.m. |
 
-n.m. : non mesuré.
+n.m. : non mesuré. Les 8,9 s de la v2 ont été relevés pendant une série de builds qui se suivaient ; les 2,0 s de l'image finale l'ont été séparément, avec `--progress=plain` pour lire les lignes `CACHED`.
+
+Composition de l'image finale (`docker history`, `du`) :
+
+| Élément | Taille |
+|---|---|
+| Image de base `python:3.12-slim` | 179 Mo |
+| Couche `COPY --from=builder /opt/venv /opt/venv` | 331 Mo |
+| dont `scipy` + `scipy.libs` | 139 Mo |
+| dont `sklearn` | 56 Mo |
+| dont `numpy` + `numpy.libs` | 66 Mo |
+| Code : `COPY api` + `COPY sentiment_app` | 164 ko |
+| Modèle `models/sentiment.joblib` (monté, hors image) | 31 ko |
 
 ### T6 : conteneur lancé à la main
 
@@ -60,9 +84,12 @@ api-1  | FileNotFoundError: modèle introuvable : /models/absent.joblib ...
 api-1  | ERROR:    Application startup failed. Exiting.
 ```
 
-### T10 : `UVICORN_LOG_LEVEL=warning`
+Pile saine : depuis le conteneur `ui`, l'appel à `http://api:8000` renvoie `POSITIVE 0.6684`.
 
-`Container sentiment-app-api-1 Recreate` ; 0 ligne `GET /health` dans les journaux ; `env` : `MODEL_PATH=/models/sentiment.joblib`, `UVICORN_LOG_LEVEL=warning`. Après restauration de `.env`, les journaux d'accès reviennent.
+### T10 : configuration sans rebuild
+
+- `UVICORN_LOG_LEVEL=warning` dans `.env` : `Container sentiment-app-api-1 Recreate` ; 0 ligne `GET /health` dans les journaux ; `env` : `MODEL_PATH=/models/sentiment.joblib`, `UVICORN_LOG_LEVEL=warning`. Après restauration de `.env`, les journaux d'accès reviennent.
+- `API_PORT=8010` : `/health` répond 200 sur le port 8010, plus rien sur 8000 ; l'image n'est pas reconstruite (même identifiant avant et après).
 
 ### T11 : profil `tracking`
 
@@ -84,30 +111,70 @@ Sans profil, `docker compose ps` ne montre que `api` et `ui`. Avec `--profile tr
 Résultat : 9/9 vérifications réussies
 ```
 
-`pytest -q` : 162 passed, 1 skipped, 1 xfailed (dont 22 tests de conformité TP6). `ruff check .` : aucune remarque.
+`pytest -q` : **163 passed**, 1 skipped, 1 xfailed. L'énoncé annonce 25 passed (5 tests de l'API + 20 de conformité) ; ce dépôt contient aussi les tests des TP1 à TP5. Pour le périmètre du TP6, `pytest -q tests/test_api.py tests/test_tp6_conformite.py` : **28 passed** (6 + 22). `ruff check .` : aucune remarque.
 
-## Réponses aux questions
+## Réponses aux questions de compréhension
 
-**Q1. Pourquoi un `.dockerignore` ?**
-Tout le dossier passé à `docker build` (le contexte) est envoyé au moteur. Sans filtre : 2,65 Go et 212 s de transfert, et surtout `COPY . .` a mis dans l'image `.env` (les clés d'API), `.git` et `mlflow.db`. Toute personne qui récupère l'image peut les lire avec `docker run ... ls -a /app`. Le `.dockerignore` réduit le contexte à 2,5 ko et empêche ces fuites.
+**Q1. Cache.**
+Chaque instruction du Dockerfile produit une couche, mise en cache avec une clé : l'instruction, la couche précédente et, pour un `COPY`, l'empreinte des fichiers copiés. Dès qu'une clé change, cette couche et **toutes les suivantes** sont reconstruites. En v1, `COPY . .` copie tout le dépôt, donc `api/main.py` : un commentaire change l'empreinte, et le `RUN pip install` placé après est rejoué (65,8 s, contre 4,7 s sans changement). En v2, `COPY requirements-api.txt .` et `RUN pip install` passent **avant** `COPY api ./api` : leur clé ne dépend pas du code, elles restent `CACHED` et seule la copie du code est refaite (8,9 s en v2 ; 2,0 s sur l'image finale, avec `#6 CACHED` sur `pip install`). Si on modifie le fichier des dépendances en v2, c'est l'empreinte de ce `COPY` qui change : `pip install` est relancé, ainsi que tout ce qui suit (36,1 s), même pour une simple ligne de commentaire, car le cache compare le contenu du fichier, pas la liste des paquets.
 
-**Q2. Pourquoi copier `requirements-api.txt` et installer les dépendances avant de copier le code ?**
-Chaque instruction produit une couche ; si un fichier copié change, cette couche et toutes les suivantes sont reconstruites. En v1, `COPY . .` précède `pip install` : un simple commentaire dans `api/main.py` réinstalle tout (65,8 s). En v2, la couche `pip install` ne dépend que de `requirements-api.txt` : modifier le code ne reconstruit que `COPY api` (8,9 s) ; seule une modification des dépendances relance l'installation (36,1 s).
+**Q2. Réseau.**
+(a) Un conteneur a ses propres interfaces réseau. `127.0.0.1` y désigne sa boucle locale, alors que les requêtes venant du port publié (`-p 8000:8000`) arrivent par son interface réseau externe. Un serveur lié à `127.0.0.1` ne les reçoit donc pas : à la panne 2, le conteneur est `Up` mais `curl` échoue (code 52). `0.0.0.0` écoute sur toutes les interfaces. Sur mon poste, le client et le serveur sont sur la même machine et partagent la même boucle locale : `127.0.0.1` suffit, et évite d'exposer l'API au réseau. (b) Dans le conteneur `ui`, `localhost` désigne le conteneur `ui` lui-même, où rien n'écoute sur 8000. Compose place les deux services sur le réseau `backend` et son DNS interne résout le nom du service : `http://api:8000` atteint le conteneur de l'API sur son port **interne** (constaté : `POSITIVE 0.6684` depuis `ui`). Ce port reste 8000 même quand le port publié sur l'hôte change (`API_PORT=8010`).
 
-**Q3. La construction en deux étapes (v3) réduit-elle la taille de l'image ?**
-Non, ici : v3 fait 607 Mo contre 590 Mo pour v2. Les dépendances (scikit-learn, numpy, scipy) sont des roues précompilées : la v2 n'installe aucun compilateur, donc l'étape `builder` n'a rien à laisser derrière elle. La v3 ajoute même le `venv` et sa copie de `pip`/`setuptools` (environ 17 Mo). Le multi-étapes est utile quand la construction demande des outils lourds (`gcc`, en-têtes, Node pour un front-end) qu'on ne veut pas livrer. Il faut mesurer avant de conclure.
+**Q3. Multi-étapes.**
+Non : la v3 fait **607 Mo**, la v2 **590 Mo**, soit 17 Mo de plus. L'essentiel de l'image, ce sont l'image de base (179 Mo) et les dépendances Python (couche de 331 Mo : `scipy` 139 Mo, `numpy` 66 Mo, `sklearn` 56 Mo) ; le code pèse 164 ko. Ces paquets sont installés depuis des roues précompilées : la v2 n'installe aucun outil de construction, donc l'étape `builder` n'a rien à laisser derrière elle, et la v3 ajoute l'environnement virtuel avec sa copie de `pip`. Une construction en deux étapes réduit fortement la taille quand la construction demande des outils lourds absents de l'exécution : un compilateur et des en-têtes (`gcc`, `build-essential`) pour un paquet sans roue, ou Node.js pour compiler un front-end. On ne copie alors que le résultat.
 
-**Q4. Pourquoi `--host 0.0.0.0` et `API_URL: http://api:8000` ?**
-Dans un conteneur, `127.0.0.1` désigne le conteneur lui-même : un serveur lié à `127.0.0.1` n'accepte pas les connexions qui arrivent par le port publié (panne 2 : conteneur `Up`, `curl` en échec). `0.0.0.0` écoute sur toutes les interfaces. De même, dans le conteneur `ui`, `localhost` désignerait l'interface elle-même : sur le réseau `backend` de Compose, les services se joignent par leur nom (`api`), résolu par le DNS interne de Docker.
+**Q4. Modèle.**
+Avantages du volume : (1) on change de modèle sans reconstruire ni redistribuer l'image : on remplace un fichier de 31 ko et on redémarre le conteneur, au lieu de republier 607 Mo ; la même image sert n'importe quelle version suivie par DVC ; (2) le modèle reste hors de l'image : il n'est pas diffusé avec elle, et il est monté en lecture seule (`:ro`), donc l'API ne peut pas l'altérer. Inconvénients : (1) l'image ne se suffit pas : sans volume elle plante (`FileNotFoundError: modèle introuvable : /models/sentiment.joblib`, panne 1), et si `./models` n'existe pas Docker le crée vide sans erreur ; (2) rien ne lie une version d'image à une version de modèle : on peut monter un modèle entraîné avec une autre version de scikit-learn que celle de l'image, et on ne sait plus quel couple tourne en production. Je l'embarquerais dans l'image pour un déploiement sur un orchestrateur ou un service cloud sans dossier partagé avec l'hôte, où l'on veut une image immuable et versionnée : un seul artefact à déployer et à remettre en arrière. C'est l'extension ci-dessous.
 
-**Q5. À quoi servent le `HEALTHCHECK` et `depends_on: condition: service_healthy` ?**
-Un conteneur « démarré » n'est pas forcément prêt : l'API peut planter au chargement du modèle. Le `HEALTHCHECK` interroge `/health` toutes les 10 s et donne l'état `healthy` / `unhealthy`. Avec `service_healthy`, `ui` ne démarre qu'une fois l'API saine : au T9, l'API sans modèle redémarre en boucle et `ui` reste `Created`, au lieu d'afficher « API injoignable ». `docker compose up --wait` s'appuie sur le même état.
+**Q5. Hygiène et secrets.**
+Risques observés en T3 : (1) **fuite de secrets** : `COPY . .` a mis dans l'image `/app/.env` (14 lignes, dont les clés d'API), `.git` (tout l'historique) et `mlflow.db` ; quiconque obtient l'image les lit avec `docker run --rm --entrypoint sh sentiment-api:v1 -c "ls -a /app"`, et supprimer le fichier dans une couche suivante ne l'efface pas des couches précédentes ; (2) **contexte énorme** : 2,65 Go envoyés au moteur en 212 s à chaque build, avec `.venv` et `installateur/` ; de plus, la moindre modification d'un fichier du dépôt invalide `COPY . .` et relance l'installation. Pour une clé secrète, je la fournirais **à l'exécution** : par `env_file: .env` (fichier ignoré par Git et par `.dockerignore`, comme `API_KEYS` ici), ou mieux par un secret Compose monté en fichier dans `/run/secrets/`, ou le gestionnaire de secrets de la plateforme. Jamais par `ENV` ni `ARG` dans le Dockerfile : la valeur resterait lisible dans `docker history`.
+
+## Extension : image autonome
+
+`Dockerfile.autonome` part de `sentiment-api:tp6` et y ajoute le modèle.
+
+**Première tentative** (`COPY models/sentiment.joblib ...` avec le contexte `.`) :
+
+```text
+ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate checksum of ref ...: "/models/sentiment.joblib": not found
+```
+
+Le fichier existe sur le disque, mais `.dockerignore` contient `models/` : le dossier n'est pas envoyé au moteur, donc `COPY` ne le voit pas.
+
+**Correction, sans retirer `models/` du `.dockerignore`** : le modèle arrive par un second contexte de build, nommé `modele`, auquel le `.dockerignore` de la racine ne s'applique pas.
+
+```dockerfile
+FROM sentiment-api:tp6
+COPY --from=modele --chown=appuser:appuser sentiment.joblib /models/sentiment.joblib
+```
+
+```powershell
+docker build -f Dockerfile.autonome --build-context modele=models -t sentiment-api:autonome .
+docker run -d --name api-autonome -p 8002:8000 sentiment-api:autonome
+```
+
+Preuve, **sans** `-v` :
+
+```text
+healthy
+{"status":"OK","model":"tfidf-logreg (TP2, models/sentiment.joblib)"}
+{"label":"POSITIVE","score":0.6571,"text":"Excellent produit je recommande vivement"}
+-rwxr-xr-x 1 appuser appuser 31329 Nov 30 20:05 /models/sentiment.joblib
+volumes montés : 0
+INFO:     Modèle chargé depuis /models/sentiment.joblib
+```
+
+Le modèle appartient à `appuser` (`--chown`). L'image fait 607 Mo, comme `sentiment-api:tp6` : le modèle n'ajoute que 31 ko.
 
 ## Difficultés rencontrées
 
-- Kit `appliquer_tp6.py` (version Docker) absent : `scripts/smoke_test.py`, `tests/test_tp6_conformite.py`, `ui/Dockerfile` et ce rapport ont été écrits d'après la marche à suivre.
-- Un build de mesure (v2 après modification des dépendances) est resté bloqué environ une heure dans `pip install`, puis a échoué (réseau). Relancé : 36,1 s.
-- Une erreur ponctuelle de BuildKit (`parent snapshot ... does not exist`) : résolue en relançant le build.
-- `from sentiment_app import predict` renvoie la fonction `predict` exportée par le paquet, pas le module : `api/model.py` passe par `sys.modules["sentiment_app.predict"]`.
-
-
+| Message ou symptôme | Cause | Correction |
+|---|---|---|
+| Kit `appliquer_tp6.py` (version Docker) absent du lot | Fourni séparément par l'enseignant, non reçu | `scripts/smoke_test.py`, `tests/test_tp6_conformite.py`, `ui/Dockerfile` et ce rapport écrits d'après la marche à suivre |
+| `AttributeError: 'function' object has no attribute 'MODELE'` (`api/model.py`) | `from sentiment_app import predict` renvoie la fonction `predict` exportée par le paquet, pas le module | Passage par `sys.modules["sentiment_app.predict"]` |
+| Build de mesure bloqué environ une heure dans `pip install`, puis `did not complete successfully: exit code: 1` | Coupure réseau pendant le téléchargement des paquets | Build relancé : 36,1 s |
+| `ERROR: failed to prepare extraction snapshot ...: parent snapshot ... does not exist: not found` | Erreur ponctuelle de BuildKit après un `docker image prune` | Build relancé |
+| `"/models/sentiment.joblib": not found` (extension) | `models/` exclu du contexte par `.dockerignore` | Second contexte : `--build-context modele=models` |
+| `ls: cannot access 'C:/Program Files/Git/models/sentiment.joblib'` avec `docker exec ... ls /models/...` | Git Bash convertit les chemins commençant par `/` en chemins Windows | `MSYS_NO_PATHCONV=1`, ou PowerShell |
+| `{"detail":"There was an error parsing the body"}` sur `/predict` avec `curl` | Texte accentué mal encodé par la console | `Invoke-RestMethod` avec `charset=utf-8`, ou texte sans accent |
