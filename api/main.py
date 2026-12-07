@@ -26,6 +26,16 @@ from api.model import Prediction, SentimentClassifier, load_model
 from api.schemas import HealthResponse, PredictRequest, PredictResponse
 from api.securite import charger_cles
 
+# TP7 : le RAG (/v1/rag) est facultatif. Ses bibliothèques (chromadb, openai, sentence-transformers)
+# ne sont installées ni dans la CI ni dans l'image Docker du TP6 : sans elles, l'API démarre
+# quand même, sans les routes /v1/rag. Installation : pip install -r requirements-rag.txt
+RAG_DISPONIBLE = True
+try:
+    from api.rag_router import router as rag_router
+    from rag.generate import RagPipeline
+except ImportError:
+    RAG_DISPONIBLE = False
+
 load_dotenv()  # lit .env s'il existe ; ne remplace jamais une variable déjà définie
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sentiment_api")
@@ -40,6 +50,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.warning("Aucune clé dans API_KEYS : les routes /v1 protégées répondront 401")
     app.state.classifier = load_model()
     logger.info("Modèle chargé : %s ; %d clé(s) d'API", app.state.classifier.model_name, nb_cles)
+    # TP7 : le pipeline RAG est créé une seule fois, à côté du modèle de sentiment. RAG_ACTIF=0 le
+    # désactive (les tests des TP précédents s'en servent pour ne pas charger le modèle d'embedding).
+    if RAG_DISPONIBLE and os.environ.get("RAG_ACTIF", "1") == "1":  # pragma: no cover
+        app.state.rag = RagPipeline()
+        logger.info("RAG prêt : %d chunks dans l'index", app.state.rag.retriever.col.count())
     yield
     logger.info("Arrêt de l'API")
 
@@ -63,6 +78,8 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-API-Key"],
 )
 app.include_router(v1.router)
+if RAG_DISPONIBLE:  # pragma: no cover
+    app.include_router(rag_router)  # TP7 : /v1/rag/ask, /v1/rag/ingest, /v1/rag/stats
 
 # ---------------------------------------------------------------- erreurs
 CODES = {400: "REQUETE_INVALIDE", 401: "NON_AUTHENTIFIE", 403: "ACCES_REFUSE", 404: "INTROUVABLE",

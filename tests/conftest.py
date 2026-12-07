@@ -1,4 +1,5 @@
 import importlib
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -6,6 +7,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# TP7 : api.main ne crée pas le pipeline RAG pendant les tests (sinon chaque démarrage de l'API
+# chargerait le modèle d'embedding). Le RAG a ses propres tests, dans tests/test_rag.py.
+os.environ["RAG_ACTIF"] = "0"
+
+# TP7 : tests/test_rag.py a besoin de chromadb, openai et sentence-transformers
+# (requirements-rag.txt). Là où ils ne sont pas installés (CI), le fichier est ignoré.
+collect_ignore: list[str] = []
+if any(importlib.util.find_spec(m) is None for m in ("chromadb", "openai", "sentence_transformers")):
+    collect_ignore.append("test_rag.py")
 
 
 @pytest.fixture(scope="session")

@@ -51,3 +51,6 @@ docs/livrable-tp4.txt
 installateur/build/
 installateur/Output/
 installateur/cache/
+
+# TP7 : index vectoriel, régénéré par python -m rag.ingest
+data/chroma/
